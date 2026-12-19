@@ -22,10 +22,10 @@ const isLoad = (t) => String(t.log || '').toUpperCase() === 'SUPERLOAD';
 export async function hget(t) {
   let h = await kget('h:' + t.id);
   if (!h) {
-    const s = isLoad(t) ? SEED_SUPERLOAD : { users: [], soft: { cats: [], tools: [] }, rules: {}, ann: { on: false, text: '' } };
+    const s = isLoad(t) ? SEED_SUPERLOAD : { users: new Array(), soft: { cats: new Array(), tools: new Array() }, rules: {}, ann: { on: false, text: '' } };
     h = JSON.parse(JSON.stringify(s)); await kset('h:' + t.id, h);
   }
-  h.users = h.users || []; h.soft = h.soft || { cats: [], tools: [] }; h.ann = h.ann || { on: false, text: '' };
+  h.users = h.users || new Array(); h.soft = h.soft || { cats: new Array(), tools: new Array() }; h.ann = h.ann || { on: false, text: '' };
   h.rules = Object.assign({}, DEF_RULES, h.rules || {});
   return h;
 }
@@ -53,7 +53,7 @@ export async function hostedCall(t, a, p) {
   const h = await hget(t); const O = await opt();
   switch (a) {
     case 'info': return {
-      title: t.name, ver: { main: t.ver }, hosted: 1, sheets: { xl: 'EXCEL', dump: 'DUMP', del: 'DELETE' }, roles: ROLES, heads: { main: [] },
+      title: t.name, ver: { main: t.ver }, hosted: 1, sheets: { xl: 'EXCEL', dump: 'DUMP', del: 'DELETE' }, roles: ROLES, heads: { main: new Array() },
       ann: h.ann, users: h.users.length, keepDays: 0, logDays: O.evDays, features: ['users', 'loudspeaker', 'logs'],
       keyLabel: 'EMP ID', idLabel: 'MSID', noPc: 1, noPw: 1,
       ufields: [{ k: 'mc', n: 'MACHINE' }, { k: 'op', n: 'OPID' }, { k: 'pr', n: 'PROCESS' }, { k: 'ml', n: 'OUTLOOK MAIL', hide: 1 }],
@@ -67,7 +67,7 @@ export async function hostedCall(t, a, p) {
       const old = p.old ? findU(h, p.old) : null; const dup = findU(h, e);
       if (p.isNew && dup) throw E('This EMP ID is already in the list.');
       if (!p.isNew && dup && dup !== old) throw E('This EMP ID is already used by ' + dup.n + '.');
-      const sh = Array.isArray(x.sheets) ? x.sheets : [];
+      const sh = Array.isArray(x.sheets) ? x.sheets : new Array();
       const u = old || {}; Object.assign(u, { e, n, m: S(x.id, 30), r: ROLES.includes(x.role) ? x.role : 'Employee', mc, op: S(x.op, 20), ml: S(x.ml, 120), pr: S(x.pr, 60), v: x.active === undefined ? 1 : (x.active ? 1 : 0), dl: sh.includes('xl') ? 1 : 0, d: sh.includes('dump') ? 1 : 0, x: sh.includes('del') ? 1 : 0 });
       if (!old) h.users.push(u); await hput(t, h); return {};
     }
@@ -86,22 +86,25 @@ export async function hostedCall(t, a, p) {
       await hput(t, h); return {};
     }
     case 'setSoft': {
-      const c = Array.isArray(p.cats) ? p.cats : [], tl = Array.isArray(p.tools) ? p.tools : [];
+      const c = Array.isArray(p.cats) ? p.cats : new Array(), tl = Array.isArray(p.tools) ? p.tools : new Array();
       const cats = c.slice(0, 30).map((x, i) => ({ id: S(x.id, 20) || 'c' + rnd(3), name: S(x.name, 40).toUpperCase() || 'CATEGORY ' + (i + 1), ico: S(x.ico, 8), col: COLS.includes(x.col) ? x.col : 'ocean' }));
       if (!cats.length) throw E('Keep at least one category.');
       const ids = cats.map(x => x.id);
-      const tools = tl.slice(0, 100).map(x => ({ id: S(x.id, 20) || 't' + rnd(3), cat: ids.includes(x.cat) ? x.cat : ids[0], name: S(x.name, 60) || 'New tool', ico: S(x.ico, 8), status: ['ready', 'soon', 'hidden'].includes(x.status) ? x.status : 'soon' }));
+      const tools = tl.slice(0, 100).map(x => ({ id: S(x.id, 20) || 't' + rnd(3), cat: ids.includes(x.cat) ? x.cat : ids.at(0), name: S(x.name, 60) || 'New tool', ico: S(x.ico, 8), status: ['ready', 'soon', 'hidden'].includes(x.status) ? x.status : 'soon' }));
       h.soft = { cats, tools }; await hput(t, h); return {};
     }
     case 'logs': {
-      const r = await q("SELECT at, who, act, res FROM cr_ev WHERE tool = $1 AND act = ANY($2::text[]) AND at > now() - ($3::int * interval '1 day') ORDER BY id DESC LIMIT 5000", [t.id, LOGIN_ACTS, O.evDays || 30]);
+      const days = Math.max(1, +(O.evDays || 30));
+      const cut = Date.now() - days * 86400000;
+      const ph = LOGIN_ACTS.map((_, idx) => '$' + (idx + 2)).join(',');
+      const r = await q('SELECT at, who, act, res FROM cr_ev WHERE tool = $1 AND act IN (' + ph + ') AND at > $' + (LOGIN_ACTS.length + 2) + ' ORDER BY id DESC LIMIT 5000', [t.id, ...LOGIN_ACTS, cut]);
       return r.map(x => ({ at: x.at, u: x.who, a: x.act, d: x.res }));
     }
     case 'setOpts0': return {};
     case 'server': return { idx: {}, bk: {}, rs: {}, keepDays: 0, cfgBytes: JSON.stringify(h).length };
     case 'stats': return { d: p.d || '', users: h.users.length, sheets: {}, month: {} };
-    case 'range': return { days: [], heads: [], expected: [] };
-    case 'day': return { ent: {}, leave: {}, expected: [] };
+    case 'range': return { days: new Array(), heads: new Array(), expected: new Array() };
+    case 'day': return { ent: {}, leave: {}, expected: new Array() };
     default: return {};
   }
 }
